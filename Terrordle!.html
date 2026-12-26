@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Terrordle!</title>
+<meta name="claude:search" content="A daily Wordle-style history game where you identify a terrorist attack from 50 well-known events. Each guess compares year, type, country, origin of the perpetrators, ideology, location and death toll with colored tiles, and a short factual note follows each round.">
+<link href="https://fonts.googleapis.com/css2?family=Alegreya:wght@700&family=Alegreya+Sans:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#eeefef;--card:#fff;--ink:#22282c;--line:#c3c9cc;--g:#bfe6c8;--y:#fbe9a6;--x:#f6c4c4;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#171b1d;--card:#22282b;--ink:#eceeef;--line:#434c51}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#171b1d;--card:#22282b;--ink:#eceeef;--line:#434c51}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 "Alegreya Sans",sans-serif}
+main{max-width:980px;margin:auto;padding:16px}
+h1{font:700 2.4rem/1.1 Alegreya,serif;margin:0;text-align:center}
+p{text-align:center;margin:6px 0 12px}
+input,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:10px;min-height:44px}
+input{width:100%;box-sizing:border-box}
+#list{max-height:320px;overflow:auto;display:grid}
+#list h3{position:sticky;top:0;margin:0;padding:8px 10px;background:var(--line);font:700 1rem Alegreya,serif}
+#list button{text-align:left;border-radius:0}
+#note{max-width:60ch;margin:0 auto 14px;padding:12px 14px;background:var(--card);border:1px solid var(--line);border-radius:6px}
+#note[hidden]{display:none}
+#note h2{font:700 1.25rem Alegreya,serif;margin:0 0 4px}
+#note p{text-align:left;margin:0}
+.row{margin-top:16px}.row h2{font:700 1.15rem Alegreya,serif;margin:0 0 4px}
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+.t:last-child{grid-column:1/-1}
+@media(min-width:760px){.tiles{grid-template-columns:repeat(7,minmax(0,1fr))}.t:last-child{grid-column:auto}}
+.t{background:var(--x);color:#22282c;border-radius:4px;padding:6px;text-align:center;font-size:.95rem;overflow-wrap:break-word}
+.t small{display:block;font-size:.82rem}
+.g{background:var(--g)}.y{background:var(--y)}
+details{margin-bottom:12px}
+details p{text-align:left;max-width:65ch;margin:8px auto}
+summary{cursor:pointer;padding:8px 0}
+button[aria-pressed=true]{border:2px solid var(--ink);font-weight:700}
+@media(prefers-reduced-motion:no-preference){.flip .t{animation:flip .5s ease both}.flip .t:nth-child(2){animation-delay:.2s}.flip .t:nth-child(3){animation-delay:.4s}.flip .t:nth-child(4){animation-delay:.6s}.flip .t:nth-child(5){animation-delay:.8s}.flip .t:nth-child(6){animation-delay:1s}.flip .t:nth-child(7){animation-delay:1.2s}}
+@keyframes flip{0%{transform:rotateX(0);background:var(--card);color:transparent}50%{transform:rotateX(90deg);background:var(--card);color:transparent}51%{transform:rotateX(90deg)}100%{transform:rotateX(0)}}
+</style>
+</head>
+<body>
+<main>
+<h1>Terrordle!</h1>
+<p>Identify the terrorist attack in 8 tries.</p>
+<p><button id="daily">Daily</button> <button id="endless">Infinite</button></p>
+<details><summary>How to play</summary>
+<p>Green is an exact match and red is no match. Yellow is close:</p>
+<p><b>Year:</b> same decade. ↑ means the answer is later, ↓ means earlier.<br>
+<b>Type, ideology and location:</b> at least one entry in common.<br>
+<b>Country and origin:</b> same continent.<br>
+<b>Death toll:</b> the next range up or down. ↑ means the answer is higher, ↓ means lower.</p>
+<p><b>About the facts.</b> Countries use present-day names. Attacks at sea or in the air are placed in the nearest country, or where the aircraft came down. Origin is the attackers’ nationality or home country where known, and otherwise where their group was based. Death tolls leave out the attackers where sources allow. Some tolls, origins and motives are disputed, and so is the word “terrorism” itself.</p></details>
+<p id="msg" role="status"></p>
+<section id="note" hidden></section>
+<input id="q" placeholder="What’s your favorite terror attack?" autocomplete="off" aria-label="Guess an attack">
+<div id="list"></div>
+<div id="board"></div>
+<p><button id="next" hidden>New round</button> <button id="share" hidden>Copy results</button></p>
+</main>
+<script>
+const T={B:"Bombing",S:"Shooting",H:"Hijacking",K:"Hostage-taking",V:"Vehicle ramming",C:"Chemical attack",A:"Arson",N:"Stabbing"};
+const I={I:"Islamist",N:"Nationalist or separatist",R:"Far right",L:"Far left",G:"Anti-government",O:"Other religious",S:"State-sponsored"};
+const L={H:"Hotel",W:"Place of worship",B:"Bank",E:"Sports event",P:"Street or public area",U:"Bar or nightclub",A:"Aircraft or airport",T:"Public transit",Y:"Military base",X:"Ship",C:"Shopping center",O:"Office building",J:"Community center",G:"Government or diplomatic building",D:"Historic site",R:"Concert, theater or cinema",S:"School or university",F:"Restaurant or café",Q:"Hospital",Z:"Youth camp",V:"Residential area"};
+// upper limit of each death toll range
+const R=[5,10,25,50,100,200,300,500,1000,Infinity];
+const rl=i=>i===9?"Over 1,000":`${i?R[i-1]+1:1}–${R[i].toLocaleString("en-US")}`;
+// name|year|types|country|origin|ideology|location|deaths|note
+const data=`King David Hotel bombing|1946|B|Israel|Israel|N|H|91|The Irgun bombed the Jerusalem hotel, which housed British administrative and military offices in Mandatory Palestine.
+16th Street Baptist Church bombing|1963|B|United States|United States|R|W|4|Ku Klux Klan members bombed a Black church in Birmingham, Alabama, killing four girls. Outrage helped build support for the Civil Rights Act of 1964.
+Piazza Fontana bombing|1969|B|Italy|Italy|R|B|17|A bomb in a Milan bank opened the violent period Italians call the Years of Lead. Courts later attributed it to neo-fascists.
+Bloody Friday|1972|B|United Kingdom|Ireland/United Kingdom|N|TP|9|The Provisional IRA set off about 20 bombs across Belfast in little more than an hour. It issued an apology 30 years later.
+Munich Olympics massacre|1972|KS|Germany|Palestine|N|E|12|Black September took Israeli team members hostage at the Summer Olympics. Eleven Israelis and a West German police officer were killed.
+Dublin and Monaghan bombings|1974|B|Ireland|United Kingdom|N|P|33|Four car bombs made this the deadliest day of the Troubles. The loyalist UVF claimed responsibility in 1993, and no one has been convicted.
+Birmingham pub bombings|1974|B|United Kingdom|Ireland/United Kingdom|N|U|21|Bombs in two English pubs were widely attributed to the IRA. Six men were wrongly imprisoned and freed in 1991.
+Entebbe hijacking|1976|HK|Uganda|Palestine/Germany|NL|A|5|An Air France flight was diverted to Uganda. Israeli commandos freed most of the hostages. The toll shown leaves out Ugandan soldiers killed in the raid.
+Bologna station bombing|1980|B|Italy|Italy|R|T|85|A bomb destroyed a crowded waiting room at Bologna’s central station. Members of a neo-fascist group were convicted.
+Beirut barracks bombings|1983|B|Lebanon|Lebanon|I|Y|305|Truck bombs hit US and French members of a multinational peacekeeping force. The attack is widely linked to militants who later formed Hezbollah.
+Brighton hotel bombing|1984|B|United Kingdom|Ireland/United Kingdom|N|H|5|The IRA targeted Prime Minister Margaret Thatcher during her party’s conference. She survived and gave her speech that day.
+Air India Flight 182|1985|B|Ireland|Canada/India|NO|A|329|The flight from Canada was destroyed off the Irish coast. Investigators blamed Sikh separatists, and most of the victims were Canadian.
+Achille Lauro hijacking|1985|HK|Egypt|Palestine|N|X|1|Palestine Liberation Front members seized an Italian cruise ship off Egypt and killed Leon Klinghoffer, an American passenger who used a wheelchair.
+Hipercor bombing|1987|B|Spain|Spain|NL|C|21|A car bomb at a Barcelona supermarket was the deadliest attack by the Basque group ETA.
+Enniskillen bombing|1987|B|United Kingdom|Ireland/United Kingdom|N|P|11|An IRA bomb struck people gathered for a Remembrance Sunday ceremony in Northern Ireland. A twelfth victim died years later.
+Lockerbie bombing (Pan Am 103)|1988|B|United Kingdom|Libya|S|A|270|The aircraft came down on a Scottish town, killing everyone aboard and 11 residents. Libya accepted responsibility for its officials’ actions in 2003.
+World Trade Center bombing (1993)|1993|B|United States|Egypt/Jordan/Pakistan|I|O|6|A truck bomb exploded in the garage under the towers and injured more than 1,000 people, eight years before the September 11 attacks.
+Bombay bombings (1993)|1993|B|India|India|I|OHARP|257|A series of bombs hit the city now called Mumbai, following communal riots. Prosecutors tied the attacks to an organized crime network.
+AMIA bombing|1994|B|Argentina|Lebanon/Iran|I|J|85|The bombing of a Jewish community center in Buenos Aires is Argentina’s deadliest attack. Argentine courts blamed Hezbollah and Iran, which denies involvement.
+Tokyo subway sarin attack|1995|C|Japan|Japan|O|T|13|The Aum Shinrikyo cult attacked several subway trains and sickened thousands of people. A fourteenth victim died in 2020.
+Oklahoma City bombing|1995|B|United States|United States|RG|G|168|The bombing of a federal building remains the deadliest act of domestic terrorism in US history. Nineteen of the victims were children.
+Atlanta Olympics bombing|1996|B|United States|United States|R|P|2|A bomb exploded in Centennial Olympic Park during the Summer Games. Security guard Richard Jewell, who helped clear the area, was wrongly suspected.
+Luxor massacre|1997|SN|Egypt|Egypt|I|D|62|Gunmen attacked visitors at the Temple of Hatshepsut. The killings turned much of the Egyptian public against the militants.
+US embassy bombings|1998|B|Kenya/Tanzania|Egypt/Saudi Arabia/Tanzania|I|G|224|Al-Qaeda struck the US embassies in Nairobi and Dar es Salaam at nearly the same time. Most of the victims were Kenyan.
+Omagh bombing|1998|B|United Kingdom|Ireland/United Kingdom|N|P|29|The Real IRA bombed a town center in Northern Ireland four months after the Good Friday Agreement. One victim was pregnant with twins.
+September 11 attacks|2001|H|United States|Saudi Arabia/United Arab Emirates/Egypt/Lebanon|I|OGA|2977|Four airliners were hijacked. Two hit the World Trade Center, one hit the Pentagon and one crashed in Pennsylvania after passengers fought back.
+Passover massacre|2002|B|Israel|Palestine|IN|H|30|A Hamas bomber attacked a holiday meal at a hotel in Netanya. It was the deadliest single attack on Israelis in the Second Intifada.
+Bali bombings (2002)|2002|B|Indonesia|Indonesia|I|U|202|Jemaah Islamiyah attacked nightlife venues in Kuta. The victims came from more than 20 countries, with Australia losing the most people.
+Moscow theater siege|2002|K|Russia|Russia|NI|R|130|Chechen militants held about 850 people for days. Most of the hostages who died were killed by the gas security forces used to end the siege.
+Madrid train bombings|2004|B|Spain|Morocco/Tunisia/Algeria|I|T|193|Bombs exploded on commuter trains three days before Spain’s general election.
+Beslan school siege|2004|KSB|Russia|Russia|NI|S|334|Militants demanding a Russian withdrawal from Chechnya held more than 1,100 people. Over half of those killed were children.
+London 7/7 bombings|2005|B|United Kingdom|United Kingdom|I|T|52|Four bombers attacked three Underground trains and a bus during the morning rush.
+Mumbai train bombings|2006|B|India|Unconfirmed|I|T|189|Bombs hit evening commuter trains. Police blamed Pakistan-based and Indian militants, but the Bombay High Court overturned all 12 convictions in 2025. The state appealed to the Supreme Court.
+Mumbai attacks (2008)|2008|SBK|India|Pakistan|I|HTFJQ|166|Lashkar-e-Taiba gunmen attacked hotels, a railway station, a café and a Jewish center over several days.
+Norway attacks|2011|BS|Norway|Norway|R|GZ|77|A far-right extremist bombed government offices in Oslo, then attacked a youth camp on the island of Utøya. Many of the victims were teenagers.
+Boston Marathon bombing|2013|B|United States|Kyrgyzstan/Russia|I|E|3|Two bombs exploded near the finish line and injured hundreds of people. A police officer was killed during the manhunt that followed.
+Westgate mall attack|2013|SK|Kenya|Somalia|I|C|67|Al-Shabaab gunmen attacked a Nairobi shopping mall in a siege that lasted four days.
+Peshawar school massacre|2014|S|Pakistan|Pakistan|I|S|147|The Pakistani Taliban attacked an army-run school, killing more than 130 children. Pakistan’s military said some of the gunmen were foreign.
+Charlie Hebdo shooting|2015|S|France|France|I|O|12|Two gunmen attacked the Paris office of a satirical newspaper. Millions of people later marched across France.
+Garissa University attack|2015|SK|Kenya|Kenya/Somalia|I|S|148|Al-Shabaab gunmen attacked students at a university in northeastern Kenya. It was the country’s deadliest attack since 1998.
+November 2015 Paris attacks|2015|SBK|France|France/Belgium/Iraq|I|RFE|130|Islamic State teams attacked the Bataclan concert hall, cafés and the area around the national stadium on one evening.
+Brussels bombings|2016|B|Belgium|Belgium|I|AT|32|Bombs exploded at Brussels Airport and Maelbeek metro station. The attackers belonged to the network behind the 2015 Paris attacks.
+Pulse nightclub shooting|2016|SK|United States|United States|I|U|49|A gunman who pledged allegiance to the Islamic State attacked a gay nightclub in Orlando, Florida, on its Latin night.
+Nice truck attack|2016|V|France|Tunisia|I|P|86|A truck was driven into crowds leaving the Bastille Day fireworks on the city’s seafront.
+Manchester Arena bombing|2017|B|United Kingdom|United Kingdom|I|R|22|A bomber attacked people leaving an Ariana Grande concert. Many of the victims were children or teenagers.
+Mogadishu truck bombing|2017|B|Somalia|Somalia|I|P|587|A truck bomb at a busy junction caused Somalia’s deadliest attack. Al-Shabaab was blamed but did not claim it.
+Christchurch mosque shootings|2019|S|New Zealand|Australia|R|W|51|A white supremacist attacked two mosques during Friday prayers. New Zealand tightened its gun laws within weeks.
+Sri Lanka Easter bombings|2019|B|Sri Lanka|Sri Lanka|I|WH|269|Bombers attacked churches and hotels on Easter Sunday. Sri Lanka’s Supreme Court later found that officials had failed to act on warnings.
+October 7 attacks|2023|SKB|Israel|Palestine|IN|VYR|1200|Hamas-led militants attacked communities, military bases and a music festival in southern Israel and took about 250 hostages. The Gaza war followed.
+Crocus City Hall attack|2024|SA|Russia|Tajikistan|I|R|149|Gunmen attacked a concert venue outside Moscow and set it on fire. An Islamic State branch claimed responsibility.`.split("\n").map(l=>{const [n,y,t,c,o,i,p,k,x]=l.split("|");return{n,y:+y,t:[...t],c:c.split("/"),o:o.split("/"),i:[...i],p:[...p],r:R.findIndex(m=>+k<=m),x}});
+const cont={};
+Object.entries({Asia:"Israel,Palestine,Lebanon,India,Pakistan,Jordan,Iran,Japan,Saudi Arabia,United Arab Emirates,Indonesia,Kyrgyzstan,Iraq,Sri Lanka,Tajikistan",Europe:"Italy,United Kingdom,Ireland,Germany,Spain,Russia,Norway,France,Belgium",Africa:"Uganda,Egypt,Libya,Kenya,Tanzania,Morocco,Tunisia,Algeria,Somalia","North America":"United States,Canada","South America":"Argentina",Oceania:"New Zealand,Australia"}).forEach(([k,v])=>v.split(",").forEach(c=>cont[c]=k));
+
+const now=new Date(), key=`${now.getFullYear()}-${now.getMonth()+1}-${now.getDate()}`;
+const day=Math.round((Date.UTC(now.getFullYear(),now.getMonth(),now.getDate())-Date.UTC(2026,11,26))/864e5);
+const N=data.length;
+let seed=11;const order=data.map((_,i)=>i);
+for(let i=N-1;i>0;i--){seed=(seed*48271)%2147483647;const j=seed%(i+1);[order[i],order[j]]=[order[j],order[i]]}
+const daily=data[order[((day%N)+N)%N]];
+let ans=daily, endless=false, inf=null;
+const SAVE="attacks-in-history";
+let guesses=[];try{const s=JSON.parse(localStorage.getItem(SAVE));if(s&&s.key===key)guesses=s.g.filter(n=>data.some(d=>d.n===n))}catch(e){}
+const $=id=>document.getElementById(id);
+const dec=y=>Math.floor(y/10)*10;
+const arrow=d=>d>0?"↓":"↑";
+const eq=(a,b)=>a.length===b.length&&a.every(x=>b.includes(x));
+const hit=(a,b)=>a.some(x=>b.includes(x));
+const near=(a,b)=>hit(a,b)||a.some(x=>cont[x]&&b.some(z=>cont[z]===cont[x]));
+const set=(a,b,close)=>eq(a,b)?"g":close(a,b)?"y":"";
+function compare(g,a=ans){
+ return [
+ ["Year",g.y,g.y===a.y?"g":dec(g.y)===dec(a.y)?"y":"",g.y===a.y?"✓":arrow(g.y-a.y)],
+ ["Type",g.t.map(x=>T[x]).join(", "),set(g.t,a.t,hit)],
+ ["Country",g.c.join(", "),set(g.c,a.c,near)],
+ ["Origin of perpetrators",g.o.join(", "),set(g.o,a.o,near)],
+ ["Ideology",g.i.map(x=>I[x]).join(", "),set(g.i,a.i,hit)],
+ ["Location",g.p.map(x=>L[x]).join(", "),set(g.p,a.p,hit)],
+ ["Death toll",rl(g.r),g.r===a.r?"g":Math.abs(g.r-a.r)===1?"y":"",g.r===a.r?"✓":arrow(g.r-a.r)]];
+}
+const find=n=>data.find(d=>d.n===n);
+const won=()=>guesses.includes(ans.n), done=()=>won()||guesses.length>=8;
+function render(flip){
+ $("board").innerHTML=[...guesses].reverse().map((n,i)=>`<div class="row${flip&&!i?" flip":""}"><h2>${n}</h2><div class="tiles">${compare(find(n)).map(([l,v,c,m])=>`<div class="t ${c}"><small>${l} ${m||(c==="g"?"✓":c==="y"?"≈":"✗")}</small>${v}</div>`).join("")}</div></div>`).join("");
+ const left=8-guesses.length;
+ $("msg").textContent=won()?`Identified in ${guesses.length} of 8.${endless?"":" A new round starts tomorrow."}`:done()?`No guesses left.${endless?"":" A new round starts tomorrow."}`:`${left} ${left===1?"guess":"guesses"} left`;
+ $("note").hidden=!done();
+ $("note").innerHTML=done()?`<h2>${ans.n}, ${ans.y}</h2><p>${ans.x}</p>`:"";
+ $("q").hidden=done();$("share").hidden=!done();
+ $("next").hidden=!(endless&&done());
+ $("daily").setAttribute("aria-pressed",!endless);$("endless").setAttribute("aria-pressed",endless);
+}
+const plain=s=>s.normalize("NFD").replace(/[\u0300-\u036fʼ’']/g,"").toLowerCase();
+const openList=()=>{
+ const v=plain($("q").value.trim());$("list").innerHTML="";
+ if(done())return;
+ const found=data.filter(d=>!guesses.includes(d.n)&&plain(`${d.n} ${d.c.join(" ")} ${cont[d.c[0]]}`).includes(v)).sort((a,b)=>cont[a.c[0]].localeCompare(cont[b.c[0]])||a.n.localeCompare(b.n));
+ let head;
+ found.forEach(d=>{
+  if(cont[d.c[0]]!==head){head=cont[d.c[0]];const h=document.createElement("h3");h.textContent=head;$("list").append(h)}
+  const b=document.createElement("button");b.textContent=d.n;
+  b.onclick=()=>{if(done())return;guesses.push(d.n);if(!endless)try{localStorage.setItem(SAVE,JSON.stringify({key,g:guesses}))}catch(e){}$("q").value="";$("list").innerHTML="";render(true);if(d.n===ans.n)setTimeout(confetti,1800);$("board").firstElementChild.scrollIntoView({block:"nearest"})};
+  $("list").append(b)});
+ if(!found.length)$("list").textContent="No match in the list.";
+};
+$("q").oninput=$("q").onfocus=$("q").onclick=openList;
+document.addEventListener("pointerdown",e=>{if(e.target!==$("q")&&!$("list").contains(e.target))$("list").innerHTML=""});
+document.addEventListener("keydown",e=>{if(e.key==="Escape")$("list").innerHTML=""});
+$("share").onclick=async()=>{
+ const text=`Terrordle! ${endless?"Infinite":key} ${won()?guesses.length:"X"}/8\n`+guesses.map(n=>compare(find(n)).map(x=>x[2]==="g"?"🟩":x[2]==="y"?"🟨":"🟥").join("")).join("\n");
+ try{await navigator.clipboard.writeText(text);$("share").textContent="Copied"}catch(e){$("msg").innerText=text}
+};
+const dailyGuesses=guesses;
+function pick(){let r;do r=data[Math.random()*N|0];while(r===daily||(inf&&r===inf.a));inf={a:r,g:[]}}
+function show(e){endless=e;if(e&&!inf)pick();ans=e?inf.a:daily;guesses=e?inf.g:dailyGuesses;$("q").value="";$("list").innerHTML="";$("share").textContent="Copy results";render()}
+$("daily").onclick=()=>show(false);$("endless").onclick=()=>show(true);
+$("next").onclick=()=>{pick();show(true)};
+function confetti(){
+ if(matchMedia("(prefers-reduced-motion:reduce)").matches)return;
+ for(let i=0;i<90;i++){
+  const p=document.createElement("i"),dx=(Math.random()-.5)*innerWidth,up=innerHeight*(.3+Math.random()*.5),spin=Math.random()*900-450;
+  p.style.cssText=`position:fixed;left:50%;top:80%;width:8px;height:12px;pointer-events:none;z-index:9;background:${["#4fbf7b","#f2c94c","#ef7d7d","#6c8ef5","#b57be8"][i%5]}`;
+  document.body.append(p);
+  p.animate([{transform:"none",opacity:1,easing:"cubic-bezier(.1,.7,.4,1)"},{transform:`translate(${dx}px,${-up}px) rotate(${spin}deg)`,opacity:1,offset:.45,easing:"ease-in"},{transform:`translate(${dx*1.2}px,${innerHeight*.2}px) rotate(${spin*2}deg)`,opacity:0}],{duration:1600+Math.random()*900,fill:"forwards"}).onfinish=()=>p.remove();
+ }
+}
+show(false);
+</script>
+</body>
+</html>
